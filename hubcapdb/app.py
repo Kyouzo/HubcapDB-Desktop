@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+from enum import Enum
 from functools import lru_cache
 from pathlib import Path
 from queue import Empty, Queue
@@ -41,6 +43,8 @@ THUMBNAIL_CACHE_LIMIT = 48
 THUMBNAIL_ASPECT_WIDTH = MAX_THUMBNAIL_SIZE[0]
 THUMBNAIL_ASPECT_HEIGHT = MAX_THUMBNAIL_SIZE[1]
 THUMBNAIL_INITIAL_SIZE = (320, 160)
+SKELETON_CARD_COUNT = 6
+SKELETON_IMAGE_HEIGHT = THUMBNAIL_INITIAL_SIZE[1]
 COLORS = {
     "bg_base": "#171b1f",
     "bg_sidebar": "#1b2024",
@@ -96,6 +100,14 @@ SORT_OPTIONS = {
     "Trending": "trending",
 }
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
+
+
+class ThumbnailState(Enum):
+    PENDING = "pending"
+    LOADING = "loading"
+    LOADED = "loaded"
+    FAILED = "failed"
 
 
 @dataclass(slots=True)
@@ -106,11 +118,22 @@ class GameCard:
     thumbnail_label: ctk.CTkLabel
     title_label: ctk.CTkLabel
     metadata_labels: tuple[ctk.CTkLabel, ...]
+    game_id: str
     thumbnail_url: str | None
+    generation: int
     image_size: tuple[int, int] = THUMBNAIL_INITIAL_SIZE
     image: ctk.CTkImage | None = None
     layout_width: int = 0
-    thumbnail_attempted: bool = False
+    thumbnail_state: ThumbnailState = ThumbnailState.PENDING
+
+
+@dataclass(slots=True)
+class SkeletonCard:
+    """Own loading placeholders for one game-card slot."""
+
+    frame: ctk.CTkFrame
+    thumbnail_area: ctk.CTkFrame
+    layout_width: int = 0
 
 
 @lru_cache(maxsize=16)
@@ -304,8 +327,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self._key_verification_running = False
         self.games: list[dict[str, Any]] = []
         self.game_cards: list[GameCard] = []
+        self.skeleton_cards: list[SkeletonCard] = []
         self._thumbnail_cache: OrderedDict[str, Image.Image] = OrderedDict()
         self._thumbnail_waiters: dict[str, list[GameCard]] = {}
+        self._card_generation = 0
         self._last_card_layout: tuple[int, int] | None = None
         self._layout_callback_id: str | None = None
         self._visible_thumbnail_callback_id: str | None = None
@@ -798,6 +823,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self._games_request_in_flight = True
         self._set_browse_controls_enabled(False)
         self._update_pagination_controls()
+        self._show_loading_skeletons()
         self._submit(
             lambda: client.list_games(
                 search=search,
@@ -816,15 +842,13 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         payload: dict[str, Any],
         loaded_page: int | None = None,
     ) -> None:
-        self.games = [g for g in payload.get("games", []) if isinstance(g, dict)]
+        games = [g for g in payload.get("games", []) if isinstance(g, dict)]
         self.total_games = int(payload.get("total_count", 0))
         if loaded_page is not None:
             self.page = loaded_page
-        for child in self.results.winfo_children():
-            if child is not self.pagination_spacer:
-                child.destroy()
-        self.game_cards.clear()
-        self._last_card_layout = None
+        self._card_generation += 1
+        self._clear_result_cards()
+        self.games = games
         self._games_request_in_flight = False
         self._set_browse_controls_enabled(True)
         self.results_summary.configure(
@@ -853,9 +877,39 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
 
     def _games_load_failed(self, error: Exception) -> None:
         self._games_request_in_flight = False
+        self._card_generation += 1
+        self._clear_result_cards()
         self._set_browse_controls_enabled(True)
         self._update_pagination_controls()
+        if self.games:
+            for game in self.games:
+                self._add_game_card(game)
+        else:
+            ctk.CTkLabel(
+                self.results,
+                text="Library could not be loaded.\nCheck the connection and retry.",
+                text_color=COLORS["text_muted"],
+                font=font_for("subtitle"),
+                justify="center",
+                height=180,
+            ).grid(row=0, column=0, padx=16, pady=24, sticky="ew")
+        self._layout_cards()
         self._show_error(error)
+
+    def _show_loading_skeletons(self) -> None:
+        self._card_generation += 1
+        self._clear_result_cards()
+        for _ in range(SKELETON_CARD_COUNT):
+            self._add_skeleton_card()
+        self._layout_cards()
+
+    def _clear_result_cards(self) -> None:
+        for child in self.results.winfo_children():
+            if child is not self.pagination_spacer:
+                child.destroy()
+        self.game_cards.clear()
+        self.skeleton_cards.clear()
+        self._last_card_layout = None
 
     def _set_browse_controls_enabled(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"
@@ -875,6 +929,73 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.next_button.configure(
             state="disabled" if loading or not has_next_page else "normal"
         )
+
+    def _add_skeleton_card(self) -> None:
+        frame = ctk.CTkFrame(
+            self.results,
+            fg_color=COLORS["bg_surface"],
+            corner_radius=STYLES["card_radius"],
+            border_width=0,
+        )
+        frame.grid_columnconfigure(0, weight=1)
+        frame.grid_rowconfigure(5, weight=1)
+        thumbnail_area = ctk.CTkFrame(
+            frame,
+            height=SKELETON_IMAGE_HEIGHT,
+            fg_color=COLORS["bg_elevated"],
+            corner_radius=STYLES["control_radius"],
+        )
+        thumbnail_area.grid(row=0, column=0, padx=8, pady=(8, 0), sticky="ew")
+        thumbnail_area.grid_propagate(False)
+        bars = (
+            (1, 260, 14, (10, 8)),
+            (2, 160, 10, (0, 8)),
+            (3, 210, 10, (0, 4)),
+            (4, 140, 8, (0, 10)),
+        )
+        for row, bar_width, bar_height, vertical_padding in bars:
+            bar = ctk.CTkFrame(
+                frame,
+                width=bar_width,
+                height=bar_height,
+                fg_color=COLORS["bg_hover"],
+                corner_radius=STYLES["pill_radius"],
+            )
+            bar.grid(
+                row=row,
+                column=0,
+                padx=14,
+                pady=vertical_padding,
+                sticky="w",
+            )
+            bar.grid_propagate(False)
+        ctk.CTkFrame(
+            frame,
+            height=36,
+            fg_color=COLORS["bg_elevated"],
+            corner_radius=STYLES["control_radius"],
+        ).grid(row=6, column=0, padx=14, pady=(0, 14), sticky="ew")
+        skeleton = SkeletonCard(frame=frame, thumbnail_area=thumbnail_area)
+        self.skeleton_cards.append(skeleton)
+        frame.bind(
+            "<Configure>",
+            lambda _event, selected=skeleton: self._resize_skeleton_card(selected),
+            add="+",
+        )
+
+    def _resize_skeleton_card(self, card: SkeletonCard) -> None:
+        width = card.frame.winfo_width()
+        if width <= 1 or width == card.layout_width:
+            return
+        widget_scaling = ctk.ScalingTracker.get_widget_scaling(self)
+        logical_width = round(width / widget_scaling)
+        image_width = min(MAX_THUMBNAIL_SIZE[0], max(1, logical_width - 16))
+        image_height = max(
+            1,
+            round(image_width * THUMBNAIL_ASPECT_HEIGHT / THUMBNAIL_ASPECT_WIDTH),
+        )
+        card.thumbnail_area.configure(height=image_height)
+        card.layout_width = width
 
     def _add_game_card(self, game: dict[str, Any]) -> None:
         card_frame = ctk.CTkFrame(
@@ -952,9 +1073,11 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             thumbnail_label=image_label,
             title_label=title_label,
             metadata_labels=(app_details_label, manifest_label, updated_label),
+            game_id=app_id,
             thumbnail_url=(
                 image_url if isinstance(image_url, str) and image_url else None
             ),
+            generation=self._card_generation,
         )
         self.game_cards.append(card)
         card_frame.bind(
@@ -963,7 +1086,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             add="+",
         )
         if card.thumbnail_url is None:
-            image_label.configure(text="Thumbnail unavailable")
+            self._show_thumbnail_fallback(card)
 
     def _resize_game_card(self, card: GameCard) -> None:
         width = card.frame.winfo_width()
@@ -997,22 +1120,24 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         widget_scaling = ctk.ScalingTracker.get_widget_scaling(self)
         width = max(round(self.results.winfo_width() / widget_scaling), 320)
         columns = max(1, min(3, (width - 20) // 480))
-        layout = (columns, len(self.game_cards))
+        card_frames = [card.frame for card in self.game_cards]
+        card_frames.extend(card.frame for card in self.skeleton_cards)
+        layout = (columns, len(card_frames))
         if layout == self._last_card_layout:
             return
         for column in range(3):
             self.results.grid_columnconfigure(
                 column, weight=1 if column < columns else 0
             )
-        for index, card in enumerate(self.game_cards):
-            card.frame.grid(
+        for index, frame in enumerate(card_frames):
+            frame.grid(
                 row=index // columns,
                 column=index % columns,
                 padx=7,
                 pady=7,
                 sticky="nsew",
             )
-        spacer_row = max(1, (len(self.game_cards) + columns - 1) // columns)
+        spacer_row = max(1, (len(card_frames) + columns - 1) // columns)
         self.pagination_spacer.grid(
             row=spacer_row,
             column=0,
@@ -1043,7 +1168,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         visible_bottom = visible_top + canvas.winfo_height()
         prefetch_boundary = THUMBNAIL_INITIAL_SIZE[1]
         for card in self.game_cards:
-            if card.thumbnail_url is None or card.thumbnail_attempted:
+            if card.thumbnail_state is not ThumbnailState.PENDING:
                 continue
             card_top = card.frame.winfo_y()
             card_bottom = card_top + card.frame.winfo_height()
@@ -1055,14 +1180,18 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
 
     def _load_thumbnail(self, card: GameCard) -> None:
         url = card.thumbnail_url
-        if url is None or card.thumbnail_attempted:
+        if card.thumbnail_state is not ThumbnailState.PENDING:
             return
-        card.thumbnail_attempted = True
+        if url is None:
+            self._show_thumbnail_fallback(card)
+            return
         cached_image = self._thumbnail_cache.get(url)
         if cached_image is not None:
             self._thumbnail_cache.move_to_end(url)
+            card.thumbnail_state = ThumbnailState.LOADED
             self._display_thumbnail(card, cached_image)
             return
+        card.thumbnail_state = ThumbnailState.LOADING
         card.thumbnail_label.configure(text="Loading thumbnail…")
         waiters = self._thumbnail_waiters.setdefault(url, [])
         waiters.append(card)
@@ -1074,7 +1203,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
                 COLORS["bg_elevated"],
             ),
             lambda image: self._thumbnail_loaded(url, image),
-            on_error=lambda _error: self._thumbnail_failed(url),
+            on_error=lambda error: self._thumbnail_failed(url, error),
         )
 
     def _thumbnail_loaded(self, url: str, image: Image.Image) -> None:
@@ -1084,11 +1213,28 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         while len(self._thumbnail_cache) > THUMBNAIL_CACHE_LIMIT:
             self._thumbnail_cache.popitem(last=False)
         for card in waiters:
+            if (
+                card.generation != self._card_generation
+                or not card.thumbnail_label.winfo_exists()
+            ):
+                continue
+            card.thumbnail_state = ThumbnailState.LOADED
             self._display_thumbnail(card, image)
 
-    def _thumbnail_failed(self, url: str) -> None:
-        for card in self._thumbnail_waiters.pop(url, []):
-            self._set_thumbnail_placeholder(card, "Thumbnail unavailable")
+    def _thumbnail_failed(self, url: str, error: Exception) -> None:
+        waiters = self._thumbnail_waiters.pop(url, [])
+        for card in waiters:
+            if (
+                card.generation != self._card_generation
+                or not card.thumbnail_label.winfo_exists()
+            ):
+                continue
+            logger.warning(
+                "Thumbnail load failed for game %s: %s",
+                card.game_id,
+                error,
+            )
+            self._show_thumbnail_fallback(card)
 
     @staticmethod
     def _display_thumbnail(card: GameCard, image: Image.Image) -> None:
@@ -1102,10 +1248,15 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         card.image = thumbnail
         card.thumbnail_label.configure(image=thumbnail, text="")
 
-    @staticmethod
-    def _set_thumbnail_placeholder(card: GameCard, message: str) -> None:
+    def _show_thumbnail_fallback(self, card: GameCard) -> None:
+        card.thumbnail_state = ThumbnailState.FAILED
         if card.thumbnail_label.winfo_exists():
-            card.thumbnail_label.configure(image=None, text=message)
+            fallback = self._icon("library", 56)
+            card.image = fallback
+            card.thumbnail_label.configure(
+                image=fallback,
+                text="" if fallback is not None else "Thumbnail unavailable",
+            )
 
     @staticmethod
     def _manifest_summary(game: dict[str, Any]) -> str:
