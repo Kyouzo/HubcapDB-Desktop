@@ -458,7 +458,12 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             justify="left",
         ).grid(row=2, column=0, padx=12, pady=(4, 12), sticky="w")
 
-        self.page_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.page_frame = ctk.CTkFrame(
+            self,
+            fg_color=COLORS["bg_base"],
+            corner_radius=0,
+            border_width=0,
+        )
         self.page_frame.grid(
             row=0,
             column=1,
@@ -675,6 +680,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             width=136,
             height=PAGINATION_BUTTON_HEIGHT,
             corner_radius=STYLES["pill_radius"],
+            bg_color=COLORS["bg_base"],
             fg_color=COLORS["bg_elevated"],
             text_color=COLORS["text_secondary"],
             font=font_for("small"),
@@ -691,6 +697,8 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             width=PAGINATION_BUTTON_WIDTH,
             height=PAGINATION_BUTTON_HEIGHT,
             corner_radius=STYLES["pill_radius"],
+            border_width=0,
+            bg_color=COLORS["bg_base"],
             fg_color=COLORS["bg_surface"],
             hover_color=COLORS["bg_hover"],
             text_color=COLORS["text_secondary"],
@@ -714,6 +722,8 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             width=PAGINATION_BUTTON_WIDTH,
             height=PAGINATION_BUTTON_HEIGHT,
             corner_radius=STYLES["pill_radius"],
+            border_width=0,
+            bg_color=COLORS["bg_base"],
             fg_color=COLORS["accent"],
             hover_color=COLORS["accent_hover"],
             text_color=COLORS["accent_text"],
