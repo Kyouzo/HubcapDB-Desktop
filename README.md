@@ -39,6 +39,14 @@ python -m ruff check .
 python -m mypy --strict hubcapdb
 ```
 
+The UI uses PNG assets rendered from QtAwesome so the app itself stays
+CustomTkinter-only at runtime. To regenerate the icon set:
+
+```powershell
+python -m pip install -r requirements-icons.txt
+python tools\generate_icons.py
+```
+
 ## API
 
 The app uses the documented `/api/v1/library`, `/api/v1/status/{app_id}`,
