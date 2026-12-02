@@ -1,0 +1,1 @@
+"""HubcapDB Desktop client."""
