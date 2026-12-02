@@ -7,8 +7,10 @@ and depot manifest IDs in a details window.
 ## Features
 
 - Search and page through the game library.
+- Show Steam header thumbnails on game cards.
 - Filter by app type, adult-content setting, and documented sort order.
 - Inspect manifest availability, update state, file size, and manifest contents.
+- Keep each game's details window open until you close it.
 - Download ZIP and Lua manifests through the documented API.
 - Save the API key in Windows Credential Manager.
 

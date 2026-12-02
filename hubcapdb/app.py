@@ -10,8 +10,10 @@ from typing import Any, TypeVar
 
 import customtkinter as ctk  # type: ignore[import-untyped]
 import keyring
+from PIL import Image
 
 from hubcapdb.api import DEFAULT_PAGE_SIZE, HubcapApiClient, HubcapApiError
+from hubcapdb.thumbnails import fetch_thumbnail
 
 SERVICE_NAME = "HubcapDB-Desktop"
 KEY_NAME = "api_key"
@@ -34,6 +36,8 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.api_key = keyring.get_password(SERVICE_NAME, KEY_NAME) or ""
         self.client: HubcapApiClient | None = None
         self.games: list[dict[str, Any]] = []
+        self.card_images: dict[str, ctk.CTkImage] = {}
+        self.detail_windows: dict[str, ctk.CTkToplevel] = {}
         self.page = 0
         self.total_games = 0
         self._build_shell()
@@ -241,6 +245,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.total_games = int(payload.get("total_count", 0))
         for child in self.results.winfo_children():
             child.destroy()
+        self.card_images.clear()
         self.count_label.configure(text=f"{self.total_games:,} games")
         page_count = max(
             1, (self.total_games + DEFAULT_PAGE_SIZE - 1) // DEFAULT_PAGE_SIZE
@@ -275,6 +280,19 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         card.grid_columnconfigure(0, weight=1)
         name = str(game.get("game_name") or "Unknown title")
         app_id = str(game.get("game_id") or "")
+        image_label = ctk.CTkLabel(
+            card,
+            text="Loading thumbnail…",
+            height=132,
+            fg_color="#0d1117",
+            text_color="#8b949e",
+        )
+        image_label.grid(row=0, column=0, padx=8, pady=(8, 0), sticky="ew")
+        image_url = game.get("header_image")
+        if isinstance(image_url, str) and image_url:
+            self._load_thumbnail(app_id, image_url, image_label)
+        else:
+            image_label.configure(text="No thumbnail")
         ctk.CTkLabel(
             card,
             text=name,
@@ -282,26 +300,53 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             anchor="w",
             justify="left",
             wraplength=300,
-        ).grid(row=0, column=0, padx=14, pady=(14, 8), sticky="ew")
+        ).grid(row=1, column=0, padx=14, pady=(10, 8), sticky="ew")
         ctk.CTkLabel(
             card,
             text=f"App ID  {app_id}   ·   {game.get('app_type', 'game')}",
             text_color="#8b949e",
             anchor="w",
-        ).grid(row=1, column=0, padx=14, pady=(0, 8), sticky="ew")
+        ).grid(row=2, column=0, padx=14, pady=(0, 8), sticky="ew")
         ctk.CTkLabel(
             card,
             text=self._manifest_summary(game),
             text_color="#c9d1d9",
             anchor="w",
             wraplength=300,
-        ).grid(row=2, column=0, padx=14, pady=(0, 10), sticky="ew")
+        ).grid(row=3, column=0, padx=14, pady=(0, 10), sticky="ew")
         ctk.CTkButton(
             card,
             text="Details",
             height=30,
             command=lambda selected=game: self._open_details(selected),
-        ).grid(row=3, column=0, padx=14, pady=(0, 14), sticky="ew")
+        ).grid(row=4, column=0, padx=14, pady=(0, 14), sticky="ew")
+
+    def _load_thumbnail(self, app_id: str, url: str, label: ctk.CTkLabel) -> None:
+        self._submit(
+            lambda: fetch_thumbnail(url),
+            lambda image: self._display_thumbnail(app_id, label, image),
+            on_error=lambda _error: self._set_thumbnail_placeholder(
+                label, "Thumbnail unavailable"
+            ),
+        )
+
+    def _display_thumbnail(
+        self, app_id: str, label: ctk.CTkLabel, image: Image.Image
+    ) -> None:
+        if not label.winfo_exists():
+            return
+        thumbnail = ctk.CTkImage(
+            light_image=image,
+            dark_image=image,
+            size=(300, 140),
+        )
+        self.card_images[app_id] = thumbnail
+        label.configure(image=thumbnail, text="")
+
+    @staticmethod
+    def _set_thumbnail_placeholder(label: ctk.CTkLabel, message: str) -> None:
+        if label.winfo_exists():
+            label.configure(image=None, text=message)
 
     @staticmethod
     def _manifest_summary(game: dict[str, Any]) -> str:
@@ -325,10 +370,16 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         if not app_id.isdecimal():
             self.status_label.configure(text="Game has an invalid App ID.")
             return
+        existing_window = self.detail_windows.get(app_id)
+        if existing_window is not None and existing_window.winfo_exists():
+            existing_window.focus_force()
+            return
         window = ctk.CTkToplevel(self)
+        self.detail_windows[app_id] = window
         window.title(f"{game.get('game_name', 'Game')} — Details")
         window.geometry("720x560")
         window.minsize(560, 420)
+        window.protocol("WM_DELETE_WINDOW", lambda: self._close_details(app_id))
         window.grid_columnconfigure(0, weight=1)
         window.grid_rowconfigure(2, weight=1)
         ctk.CTkLabel(
@@ -367,6 +418,11 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             lambda result: self._show_details(details, result),
             on_error=lambda error: self._set_text(details, str(error)),
         )
+
+    def _close_details(self, app_id: str) -> None:
+        window = self.detail_windows.pop(app_id, None)
+        if window is not None and window.winfo_exists():
+            window.destroy()
 
     def _show_details(
         self,

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from io import BytesIO
+
 import httpx
 import pytest
+from PIL import Image
 
 from hubcapdb.api import HubcapApiClient, HubcapApiError
+from hubcapdb.thumbnails import ThumbnailError, fetch_thumbnail
 
 
 def test_list_games_sends_auth_and_library_filters() -> None:
@@ -90,3 +94,28 @@ def test_invalid_json_response_is_reported() -> None:
 
     with pytest.raises(HubcapApiError, match="invalid JSON"):
         client.list_games()
+
+
+def test_fetch_thumbnail_decodes_steam_image_without_auth_header() -> None:
+    buffer = BytesIO()
+    Image.new("RGB", (800, 400), color="blue").save(buffer, format="PNG")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "Authorization" not in request.headers
+        return httpx.Response(
+            200,
+            content=buffer.getvalue(),
+            headers={"content-type": "image/png"},
+        )
+
+    image = fetch_thumbnail(
+        "https://cdn.cloudflare.steamstatic.com/steam/apps/440/header.jpg",
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert image.size == (640, 320)
+
+
+def test_fetch_thumbnail_rejects_untrusted_hosts() -> None:
+    with pytest.raises(ThumbnailError, match="trusted Steam image host"):
+        fetch_thumbnail("https://example.com/steam/apps/440/header.jpg")
