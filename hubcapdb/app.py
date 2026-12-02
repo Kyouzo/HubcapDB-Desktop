@@ -29,7 +29,7 @@ PAD_X: int = 18
 PAD_Y: int = 14
 SECTION_GAP: int = 14
 PAGINATION_BUTTON_WIDTH: int = 100
-PAGINATION_BUTTON_HEIGHT: int = 32
+PAGINATION_BUTTON_HEIGHT: int = 36
 PAGINATION_BUTTON_GAP: int = 8
 PAGINATION_BOTTOM_INSET: int = 8
 PAGINATION_RIGHT_INSET: int = 20
@@ -63,7 +63,7 @@ STYLES = {
     "control_radius": 9,
     "card_radius": 12,
     "panel_radius": 14,
-    "pill_radius": 16,
+    "pill_radius": PAGINATION_BUTTON_HEIGHT // 2,
     "pad_x": PAD_X,
     "pad_y": PAD_Y,
     "section_gap": SECTION_GAP,
@@ -665,11 +665,9 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             text="←  Previous",
             width=PAGINATION_BUTTON_WIDTH,
             height=PAGINATION_BUTTON_HEIGHT,
-            corner_radius=STYLES["control_radius"],
+            corner_radius=STYLES["pill_radius"],
             fg_color=COLORS["bg_surface"],
             hover_color=COLORS["bg_hover"],
-            border_width=STYLES["border_width"],
-            border_color=COLORS["border"],
             text_color=COLORS["text_secondary"],
             text_color_disabled=COLORS["text_muted"],
             command=self._previous_page,
@@ -690,7 +688,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             text="Next  →",
             width=PAGINATION_BUTTON_WIDTH,
             height=PAGINATION_BUTTON_HEIGHT,
-            corner_radius=STYLES["control_radius"],
+            corner_radius=STYLES["pill_radius"],
             fg_color=COLORS["accent"],
             hover_color=COLORS["accent_hover"],
             text_color=COLORS["accent_text"],
