@@ -7,7 +7,11 @@ import pytest
 from PIL import Image
 
 from hubcapdb.api import HubcapApiClient, HubcapApiError
-from hubcapdb.thumbnails import ThumbnailError, fetch_thumbnail
+from hubcapdb.thumbnails import (
+    ThumbnailError,
+    fetch_thumbnail,
+    fit_thumbnail,
+)
 
 
 def test_list_games_sends_auth_and_library_filters() -> None:
@@ -114,6 +118,16 @@ def test_fetch_thumbnail_decodes_steam_image_without_auth_header() -> None:
     )
 
     assert image.size == (640, 320)
+
+
+def test_fit_thumbnail_preserves_artwork_and_letterboxes() -> None:
+    artwork = Image.new("RGB", (400, 300), color="purple")
+
+    fitted = fit_thumbnail(artwork, "#282f34")
+
+    assert fitted.size == (640, 320)
+    assert fitted.getpixel((0, 0)) == (40, 47, 52)
+    assert fitted.getpixel((320, 160)) == (128, 0, 128)
 
 
 def test_fetch_thumbnail_rejects_untrusted_hosts() -> None:

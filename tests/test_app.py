@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 from typing import Any
 
-from hubcapdb.app import HubcapDesktopApp
+from PIL import Image
+
+from hubcapdb.app import GameCard, HubcapDesktopApp
 
 
 def test_api_key_is_saved_only_after_successful_verification(
@@ -72,3 +75,49 @@ def test_load_games_skips_when_a_request_is_already_active() -> None:
     app._games_request_in_flight = True
 
     HubcapDesktopApp._load_games(app)
+
+
+def test_thumbnail_requests_are_deduplicated_and_cached(
+    monkeypatch: Any,
+) -> None:
+    app = HubcapDesktopApp.__new__(HubcapDesktopApp)
+    app._thumbnail_cache = OrderedDict()
+    app._thumbnail_waiters = {}
+    jobs: list[tuple[Any, Any]] = []
+    displayed: list[tuple[GameCard, Image.Image]] = []
+
+    def submit(task: Any, on_success: Any, *, on_error: Any = None) -> None:
+        jobs.append((task, on_success))
+
+    class FakeLabel:
+        def configure(self, **_kwargs: Any) -> None:
+            pass
+
+    app._submit = submit
+    app._display_thumbnail = lambda card, image: displayed.append((card, image))
+    monkeypatch.setattr(
+        "hubcapdb.app.fetch_thumbnail",
+        lambda _url: Image.new("RGB", (400, 300), color="purple"),
+    )
+    cards = [
+        GameCard(
+            frame=object(),
+            thumbnail_label=FakeLabel(),
+            title_label=object(),
+            metadata_labels=(),
+            thumbnail_url="https://cdn.cloudflare.steamstatic.com/steam/apps/440/header.jpg",
+        )
+        for _ in range(3)
+    ]
+
+    HubcapDesktopApp._load_thumbnail(app, cards[0])
+    HubcapDesktopApp._load_thumbnail(app, cards[1])
+    assert len(jobs) == 1
+    image = jobs[0][0]()
+    jobs[0][1](image)
+    HubcapDesktopApp._load_thumbnail(app, cards[2])
+
+    assert len(displayed) == 3
+    assert [card for card, _image in displayed] == cards
+    assert displayed[0][1].size == (640, 320)
+    assert len(jobs) == 1

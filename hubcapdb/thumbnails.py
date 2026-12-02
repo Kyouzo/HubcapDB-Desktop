@@ -19,6 +19,17 @@ class ThumbnailError(RuntimeError):
     """Raised when a game thumbnail cannot be fetched or decoded."""
 
 
+def fit_thumbnail(image: Image.Image, background: str) -> Image.Image:
+    """Letterbox an image into the standard card-thumbnail area."""
+    contained = image.convert("RGB")
+    contained.thumbnail(MAX_THUMBNAIL_SIZE, Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", MAX_THUMBNAIL_SIZE, background)
+    left = (MAX_THUMBNAIL_SIZE[0] - contained.width) // 2
+    top = (MAX_THUMBNAIL_SIZE[1] - contained.height) // 2
+    canvas.paste(contained, (left, top))
+    return canvas
+
+
 def fetch_thumbnail(
     url: str, *, transport: httpx.BaseTransport | None = None
 ) -> Image.Image:

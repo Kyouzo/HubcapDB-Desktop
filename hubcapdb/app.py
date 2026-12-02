@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from queue import Empty, Queue
@@ -15,7 +17,11 @@ import keyring
 from PIL import Image
 
 from hubcapdb.api import DEFAULT_PAGE_SIZE, HubcapApiClient, HubcapApiError
-from hubcapdb.thumbnails import fetch_thumbnail
+from hubcapdb.thumbnails import (
+    MAX_THUMBNAIL_SIZE,
+    fetch_thumbnail,
+    fit_thumbnail,
+)
 
 SERVICE_NAME = "HubcapDB-Desktop"
 KEY_NAME = "api_key"
@@ -31,6 +37,10 @@ PAGINATION_CLEARANCE: int = 12
 PAGINATION_SPACER_HEIGHT: int = (
     PAGINATION_BUTTON_HEIGHT + PAGINATION_BOTTOM_INSET + PAGINATION_CLEARANCE
 )
+THUMBNAIL_CACHE_LIMIT = 48
+THUMBNAIL_ASPECT_WIDTH = MAX_THUMBNAIL_SIZE[0]
+THUMBNAIL_ASPECT_HEIGHT = MAX_THUMBNAIL_SIZE[1]
+THUMBNAIL_INITIAL_SIZE = (320, 160)
 COLORS = {
     "bg_base": "#171b1f",
     "bg_sidebar": "#1b2024",
@@ -53,6 +63,7 @@ STYLES = {
     "control_radius": 9,
     "card_radius": 12,
     "panel_radius": 14,
+    "pill_radius": 16,
     "pad_x": PAD_X,
     "pad_y": PAD_Y,
     "section_gap": SECTION_GAP,
@@ -85,6 +96,21 @@ SORT_OPTIONS = {
     "Trending": "trending",
 }
 T = TypeVar("T")
+
+
+@dataclass(slots=True)
+class GameCard:
+    """Own a card's widgets and its retained thumbnail image."""
+
+    frame: ctk.CTkFrame
+    thumbnail_label: ctk.CTkLabel
+    title_label: ctk.CTkLabel
+    metadata_labels: tuple[ctk.CTkLabel, ...]
+    thumbnail_url: str | None
+    image_size: tuple[int, int] = THUMBNAIL_INITIAL_SIZE
+    image: ctk.CTkImage | None = None
+    layout_width: int = 0
+    thumbnail_attempted: bool = False
 
 
 @lru_cache(maxsize=16)
@@ -277,8 +303,17 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.api_key_page: ApiKeyPage | None = None
         self._key_verification_running = False
         self.games: list[dict[str, Any]] = []
-        self.game_cards: list[ctk.CTkFrame] = []
-        self.card_images: dict[str, ctk.CTkImage] = {}
+        self.game_cards: list[GameCard] = []
+        self._thumbnail_cache: OrderedDict[str, Image.Image] = OrderedDict()
+        self._thumbnail_waiters: dict[str, list[GameCard]] = {}
+        self._last_card_layout: tuple[int, int] | None = None
+        self._layout_callback_id: str | None = None
+        self._visible_thumbnail_callback_id: str | None = None
+        self._browse_built = False
+        self._browse_grid_widgets: list[Any] = []
+        self._browse_place_widgets: list[tuple[Any, dict[str, Any]]] = []
+        self.results: ctk.CTkScrollableFrame
+        self.pagination_spacer: ctk.CTkFrame
         self.icon_images: dict[tuple[str, int], ctk.CTkImage] = {}
         self.detail_windows: dict[str, ctk.CTkToplevel] = {}
         self.page = 0
@@ -437,7 +472,18 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         return icon
 
     def show_browse(self) -> None:
-        self._clear_page()
+        if self._browse_built:
+            self.page_frame.grid_rowconfigure(2, weight=1)
+            if self.api_key_page is not None and self.api_key_page.winfo_exists():
+                self.api_key_page.grid_remove()
+            self._set_active_nav("library")
+            for widget in self._browse_grid_widgets:
+                widget.grid()
+            for widget, placement in self._browse_place_widgets:
+                widget.place(**placement)
+            self._set_browse_controls_enabled(not self._games_request_in_flight)
+            self._update_pagination_controls()
+            return
         self.page_frame.grid_rowconfigure(2, weight=1)
         self._set_active_nav("library")
         controls = ctk.CTkFrame(
@@ -584,12 +630,28 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             fg_color="transparent",
         )
         self.pagination_spacer.grid_propagate(False)
-        self.results.bind("<Configure>", self._layout_cards, add="+")
+        self.results.bind("<Configure>", self._schedule_card_layout, add="+")
+        self.results.bind_all("<MouseWheel>", self._on_results_mousewheel, add="+")
+        self.results._parent_canvas.bind(
+            "<Configure>", self._schedule_visible_thumbnail_load, add="+"
+        )
+        self.results._scrollbar.bind(
+            "<B1-Motion>", self._schedule_visible_thumbnail_load, add="+"
+        )
+        self.results._scrollbar.bind(
+            "<ButtonRelease-1>", self._schedule_visible_thumbnail_load, add="+"
+        )
+        page_count = max(
+            1, (self.total_games + DEFAULT_PAGE_SIZE - 1) // DEFAULT_PAGE_SIZE
+        )
         self.page_label = ctk.CTkLabel(
             self.page_frame,
-            text="",
+            text=f"Page {self.page + 1} of {page_count}",
+            width=136,
             height=PAGINATION_BUTTON_HEIGHT,
-            text_color=COLORS["text_muted"],
+            corner_radius=STYLES["pill_radius"],
+            fg_color=COLORS["bg_elevated"],
+            text_color=COLORS["text_secondary"],
             font=font_for("small"),
         )
         self.page_label.place(
@@ -643,7 +705,51 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             y=-PAGINATION_BOTTOM_INSET,
         )
         self._set_browse_controls_enabled(not self._games_request_in_flight)
+        self.results_summary.configure(
+            text=f"{len(self.games)} shown  ·  {self.total_games:,} total"
+        )
         self._update_pagination_controls()
+        self._browse_grid_widgets = [
+            controls,
+            result_header,
+            self.results._parent_frame,
+        ]
+        self._browse_place_widgets = [
+            (
+                self.page_label,
+                {
+                    "relx": 0,
+                    "rely": 1,
+                    "anchor": "sw",
+                    "y": -PAGINATION_BOTTOM_INSET,
+                },
+            ),
+            (
+                self.previous_button,
+                {
+                    "relx": 1,
+                    "rely": 1,
+                    "anchor": "se",
+                    "x": (
+                        -PAGINATION_RIGHT_INSET
+                        - PAGINATION_BUTTON_WIDTH
+                        - PAGINATION_BUTTON_GAP
+                    ),
+                    "y": -PAGINATION_BOTTOM_INSET,
+                },
+            ),
+            (
+                self.next_button,
+                {
+                    "relx": 1,
+                    "rely": 1,
+                    "anchor": "se",
+                    "x": -PAGINATION_RIGHT_INSET,
+                    "y": -PAGINATION_BOTTOM_INSET,
+                },
+            ),
+        ]
+        self._browse_built = True
 
     def _reset_filters(self) -> None:
         self.search_entry.delete(0, "end")
@@ -653,17 +759,20 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self._search()
 
     def show_settings(self) -> None:
-        self._clear_page()
+        self._hide_browse_widgets()
         self.page_frame.grid_rowconfigure(2, weight=0)
         self._set_active_nav("settings")
-        self.api_key_page = ApiKeyPage(
-            self.page_frame,
-            api_key=self.api_key,
-            on_save=self._save_key,
-            on_remove=self._remove_key,
-            icon_loader=self._icon,
-        )
-        self.api_key_page.grid(row=0, column=0, sticky="new")
+        if self.api_key_page is not None and self.api_key_page.winfo_exists():
+            self.api_key_page.grid()
+        else:
+            self.api_key_page = ApiKeyPage(
+                self.page_frame,
+                api_key=self.api_key,
+                on_save=self._save_key,
+                on_remove=self._remove_key,
+                icon_loader=self._icon,
+            )
+            self.api_key_page.grid(row=0, column=0, sticky="new")
 
     def _search(self) -> None:
         if self._games_request_in_flight:
@@ -717,7 +826,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             if child is not self.pagination_spacer:
                 child.destroy()
         self.game_cards.clear()
-        self.card_images.clear()
+        self._last_card_layout = None
         self._games_request_in_flight = False
         self._set_browse_controls_enabled(True)
         self.results_summary.configure(
@@ -742,6 +851,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             return
         for game in self.games:
             self._add_game_card(game)
+        self._layout_cards()
 
     def _games_load_failed(self, error: Exception) -> None:
         self._games_request_in_flight = False
@@ -769,77 +879,135 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         )
 
     def _add_game_card(self, game: dict[str, Any]) -> None:
-        card = ctk.CTkFrame(
+        card_frame = ctk.CTkFrame(
             self.results,
             fg_color=COLORS["bg_surface"],
             corner_radius=STYLES["card_radius"],
             border_width=0,
         )
-        self.game_cards.append(card)
-        card.grid_columnconfigure(0, weight=1)
+        card_frame.grid_columnconfigure(0, weight=1)
+        card_frame.grid_rowconfigure(5, weight=1)
         name = str(game.get("game_name") or "Unknown title")
         app_id = str(game.get("game_id") or "")
         image_label = ctk.CTkLabel(
-            card,
-            text="Loading thumbnail…",
-            height=140,
+            card_frame,
+            text="Thumbnail pending",
+            height=THUMBNAIL_INITIAL_SIZE[1],
             corner_radius=STYLES["control_radius"],
             fg_color=COLORS["bg_elevated"],
             text_color=COLORS["text_muted"],
         )
         image_label.grid(row=0, column=0, padx=8, pady=(8, 0), sticky="ew")
-        image_url = game.get("header_image")
-        if isinstance(image_url, str) and image_url:
-            self._load_thumbnail(app_id, image_url, image_label)
-        else:
-            image_label.configure(text="Thumbnail unavailable")
-        ctk.CTkLabel(
-            card,
+        title_label = ctk.CTkLabel(
+            card_frame,
             text=name,
             font=font_for("subtitle"),
             text_color=COLORS["text_primary"],
             anchor="w",
             justify="left",
-            wraplength=300,
-        ).grid(row=1, column=0, padx=14, pady=(10, 8), sticky="ew")
-        ctk.CTkLabel(
-            card,
+        )
+        title_label.grid(row=1, column=0, padx=14, pady=(10, 8), sticky="ew")
+        app_details_label = ctk.CTkLabel(
+            card_frame,
             text=f"APP ID  {app_id}   ·   {str(game.get('app_type', 'game')).upper()}",
             text_color=COLORS["text_muted"],
             anchor="w",
             font=font_for("caption"),
-        ).grid(row=2, column=0, padx=14, pady=(0, 8), sticky="ew")
-        ctk.CTkLabel(
-            card,
+        )
+        app_details_label.grid(row=2, column=0, padx=14, pady=(0, 8), sticky="ew")
+        manifest_label = ctk.CTkLabel(
+            card_frame,
             text=self._manifest_summary(game),
             text_color=COLORS["text_secondary"],
             anchor="w",
-            wraplength=300,
-        ).grid(row=3, column=0, padx=14, pady=(0, 10), sticky="ew")
+            font=font_for("small"),
+        )
+        manifest_label.grid(row=3, column=0, padx=14, pady=(0, 4), sticky="ew")
+        updated = (
+            game.get("manifest_updated")
+            or game.get("uploaded_date")
+            or "Date unavailable"
+        )
+        updated_label = ctk.CTkLabel(
+            card_frame,
+            text=f"Updated {updated}",
+            text_color=COLORS["text_muted"],
+            anchor="w",
+            font=font_for("tiny"),
+        )
+        updated_label.grid(row=4, column=0, padx=14, pady=(0, 10), sticky="ew")
         ctk.CTkButton(
-            card,
-            text="View details   →",
+            card_frame,
+            text="View details",
             image=self._icon("details", 15),
             compound="left",
             height=36,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_surface"],
+            fg_color=COLORS["bg_elevated"],
             hover_color=COLORS["bg_hover"],
+            text_color=COLORS["text_secondary"],
             command=lambda selected=game: self._open_details(selected),
-        ).grid(row=4, column=0, padx=14, pady=(0, 14), sticky="ew")
-        self._layout_cards()
+        ).grid(row=6, column=0, padx=14, pady=(0, 14), sticky="ew")
+        image_url = game.get("header_image")
+        card = GameCard(
+            frame=card_frame,
+            thumbnail_label=image_label,
+            title_label=title_label,
+            metadata_labels=(app_details_label, manifest_label, updated_label),
+            thumbnail_url=(
+                image_url if isinstance(image_url, str) and image_url else None
+            ),
+        )
+        self.game_cards.append(card)
+        card_frame.bind(
+            "<Configure>",
+            lambda _event, selected=card: self._resize_game_card(selected),
+            add="+",
+        )
+        if card.thumbnail_url is None:
+            image_label.configure(text="Thumbnail unavailable")
 
-    def _layout_cards(self, _event: Any = None) -> None:
-        if not hasattr(self, "results"):
+    def _resize_game_card(self, card: GameCard) -> None:
+        width = card.frame.winfo_width()
+        if width <= 1 or width == card.layout_width:
             return
-        width = max(self.results.winfo_width(), 320)
+        widget_scaling = ctk.ScalingTracker.get_widget_scaling(self)
+        logical_width = round(width / widget_scaling)
+        image_width = min(MAX_THUMBNAIL_SIZE[0], max(1, logical_width - 16))
+        image_height = max(
+            1,
+            round(image_width * THUMBNAIL_ASPECT_HEIGHT / THUMBNAIL_ASPECT_WIDTH),
+        )
+        card.image_size = (image_width, image_height)
+        card.thumbnail_label.configure(height=image_height)
+        wraplength = max(160, logical_width - 28)
+        card.title_label.configure(wraplength=wraplength)
+        for label in card.metadata_labels:
+            label.configure(wraplength=wraplength)
+        if card.image is not None:
+            card.image.configure(size=card.image_size)
+        card.layout_width = width
+
+    def _schedule_card_layout(self, _event: Any = None) -> None:
+        if self._layout_callback_id is None:
+            self._layout_callback_id = self.after_idle(self._layout_cards)
+
+    def _layout_cards(self) -> None:
+        self._layout_callback_id = None
+        if not self._browse_built:
+            return
+        widget_scaling = ctk.ScalingTracker.get_widget_scaling(self)
+        width = max(round(self.results.winfo_width() / widget_scaling), 320)
         columns = max(1, min(3, (width - 20) // 480))
+        layout = (columns, len(self.game_cards))
+        if layout == self._last_card_layout:
+            return
         for column in range(3):
             self.results.grid_columnconfigure(
                 column, weight=1 if column < columns else 0
             )
         for index, card in enumerate(self.game_cards):
-            card.grid(
+            card.frame.grid(
                 row=index // columns,
                 column=index % columns,
                 padx=7,
@@ -853,35 +1021,93 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             columnspan=columns,
             sticky="ew",
         )
+        self._last_card_layout = layout
+        self._schedule_visible_thumbnail_load()
 
-    def _load_thumbnail(self, app_id: str, url: str, label: ctk.CTkLabel) -> None:
+    def _on_results_mousewheel(self, event: Any) -> None:
+        if self.results.check_if_master_is_canvas(event.widget):
+            self._schedule_visible_thumbnail_load()
+
+    def _schedule_visible_thumbnail_load(self, _event: Any = None) -> None:
+        if self._visible_thumbnail_callback_id is None:
+            self._visible_thumbnail_callback_id = self.after_idle(
+                self._load_visible_thumbnails
+            )
+
+    def _load_visible_thumbnails(self) -> None:
+        self._visible_thumbnail_callback_id = None
+        if not self._browse_built or not self.results.winfo_ismapped():
+            return
+        canvas = self.results._parent_canvas
+        if canvas.winfo_width() <= 1 or canvas.winfo_height() <= 1:
+            return
+        visible_top = canvas.canvasy(0)
+        visible_bottom = visible_top + canvas.winfo_height()
+        prefetch_boundary = THUMBNAIL_INITIAL_SIZE[1]
+        for card in self.game_cards:
+            if card.thumbnail_url is None or card.thumbnail_attempted:
+                continue
+            card_top = card.frame.winfo_y()
+            card_bottom = card_top + card.frame.winfo_height()
+            if (
+                card_bottom >= visible_top - prefetch_boundary
+                and card_top <= visible_bottom + prefetch_boundary
+            ):
+                self._load_thumbnail(card)
+
+    def _load_thumbnail(self, card: GameCard) -> None:
+        url = card.thumbnail_url
+        if url is None or card.thumbnail_attempted:
+            return
+        card.thumbnail_attempted = True
+        cached_image = self._thumbnail_cache.get(url)
+        if cached_image is not None:
+            self._thumbnail_cache.move_to_end(url)
+            self._display_thumbnail(card, cached_image)
+            return
+        card.thumbnail_label.configure(text="Loading thumbnail…")
+        waiters = self._thumbnail_waiters.setdefault(url, [])
+        waiters.append(card)
+        if len(waiters) > 1:
+            return
         self._submit(
-            lambda: fetch_thumbnail(url),
-            lambda image: self._display_thumbnail(app_id, label, image),
-            on_error=lambda _error: self._set_thumbnail_placeholder(
-                label, "Thumbnail unavailable"
+            lambda: fit_thumbnail(
+                fetch_thumbnail(url),
+                COLORS["bg_elevated"],
             ),
+            lambda image: self._thumbnail_loaded(url, image),
+            on_error=lambda _error: self._thumbnail_failed(url),
         )
 
-    def _display_thumbnail(
-        self, app_id: str, label: ctk.CTkLabel, image: Image.Image
-    ) -> None:
-        if not label.winfo_exists():
+    def _thumbnail_loaded(self, url: str, image: Image.Image) -> None:
+        waiters = self._thumbnail_waiters.pop(url, [])
+        self._thumbnail_cache[url] = image
+        self._thumbnail_cache.move_to_end(url)
+        while len(self._thumbnail_cache) > THUMBNAIL_CACHE_LIMIT:
+            self._thumbnail_cache.popitem(last=False)
+        for card in waiters:
+            self._display_thumbnail(card, image)
+
+    def _thumbnail_failed(self, url: str) -> None:
+        for card in self._thumbnail_waiters.pop(url, []):
+            self._set_thumbnail_placeholder(card, "Thumbnail unavailable")
+
+    @staticmethod
+    def _display_thumbnail(card: GameCard, image: Image.Image) -> None:
+        if not card.thumbnail_label.winfo_exists():
             return
-        image_width = max(280, min(520, label.master.winfo_width() - 24))
-        image_height = max(140, round(image_width * image.height / image.width))
         thumbnail = ctk.CTkImage(
             light_image=image,
             dark_image=image,
-            size=(image_width, image_height),
+            size=card.image_size,
         )
-        self.card_images[app_id] = thumbnail
-        label.configure(image=thumbnail, text="", height=image_height)
+        card.image = thumbnail
+        card.thumbnail_label.configure(image=thumbnail, text="")
 
     @staticmethod
-    def _set_thumbnail_placeholder(label: ctk.CTkLabel, message: str) -> None:
-        if label.winfo_exists():
-            label.configure(image=None, text=message)
+    def _set_thumbnail_placeholder(card: GameCard, message: str) -> None:
+        if card.thumbnail_label.winfo_exists():
+            card.thumbnail_label.configure(image=None, text=message)
 
     @staticmethod
     def _manifest_summary(game: dict[str, Any]) -> str:
@@ -890,12 +1116,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         )
         size = game.get("manifest_size")
         size_text = f"{size:,} bytes" if isinstance(size, int) else "Size unavailable"
-        updated = (
-            game.get("manifest_updated")
-            or game.get("uploaded_date")
-            or "Date unavailable"
-        )
-        return f"{available}  ·  {size_text}\nUpdated {updated}"
+        return f"{available}  ·  {size_text}"
 
     def _open_details(self, game: dict[str, Any]) -> None:
         client = self.client
@@ -1314,9 +1535,17 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         if not self._games_request_in_flight and self.page > 0:
             self._load_games(requested_page=self.page - 1)
 
-    def _clear_page(self) -> None:
-        for child in self.page_frame.winfo_children():
-            child.destroy()
+    def _hide_browse_widgets(self) -> None:
+        if self._layout_callback_id is not None:
+            self.after_cancel(self._layout_callback_id)
+            self._layout_callback_id = None
+        if self._visible_thumbnail_callback_id is not None:
+            self.after_cancel(self._visible_thumbnail_callback_id)
+            self._visible_thumbnail_callback_id = None
+        for widget in self._browse_grid_widgets:
+            widget.grid_remove()
+        for widget, _placement in self._browse_place_widgets:
+            widget.place_forget()
 
     def _close(self) -> None:
         self._closing = True
