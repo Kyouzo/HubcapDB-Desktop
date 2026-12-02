@@ -199,31 +199,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
 
     def show_browse(self) -> None:
         self._clear_page()
-        self.page_frame.grid_rowconfigure(3, weight=1)
+        self.page_frame.grid_rowconfigure(2, weight=1)
+        self.page_frame.grid_rowconfigure(3, weight=0)
         self.page_frame.grid_rowconfigure(4, weight=0)
         self._set_active_nav("library")
-        header = ctk.CTkFrame(self.page_frame, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 18))
-        header.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(
-            header,
-            text="LIBRARY  /  DISCOVER",
-            text_color=COLORS["accent"],
-            font=ctk.CTkFont(size=10, weight="bold"),
-        ).grid(row=0, column=0, sticky="w", pady=(0, 5))
-        ctk.CTkLabel(
-            header,
-            text="Browse games",
-            font=ctk.CTkFont(size=30, weight="bold"),
-            text_color=COLORS["text"],
-        ).grid(row=1, column=0, sticky="w")
-        ctk.CTkLabel(
-            header,
-            text="Search the catalog and inspect available manifests.",
-            text_color=COLORS["muted"],
-            font=ctk.CTkFont(size=13),
-        ).grid(row=2, column=0, sticky="w", pady=(4, 0))
-
         controls = ctk.CTkFrame(
             self.page_frame,
             fg_color=COLORS["panel"],
@@ -231,7 +210,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             border_width=1,
             border_color=COLORS["border"],
         )
-        controls.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        controls.grid(row=0, column=0, sticky="ew", pady=(0, 14))
         controls.grid_columnconfigure(0, weight=1)
         self.search_entry = ctk.CTkEntry(
             controls,
@@ -301,7 +280,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         ).grid(row=1, column=2, padx=(0, 12), pady=(0, 12), sticky="e")
 
         result_header = ctk.CTkFrame(self.page_frame, fg_color="transparent")
-        result_header.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        result_header.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         result_header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             result_header,
@@ -323,10 +302,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             corner_radius=0,
             scrollbar_button_color="#35465a",
         )
-        self.results.grid(row=3, column=0, sticky="nsew")
+        self.results.grid(row=2, column=0, sticky="nsew")
         self.results.bind("<Configure>", self._layout_cards, add="+")
         footer = ctk.CTkFrame(self.page_frame, fg_color="transparent")
-        footer.grid(row=4, column=0, sticky="ew", pady=(10, 0))
+        footer.grid(row=3, column=0, sticky="ew", pady=(10, 0))
         self.page_label = ctk.CTkLabel(footer, text="", text_color=COLORS["muted"])
         self.page_label.pack(side="left")
         self.previous_button = ctk.CTkButton(
@@ -358,7 +337,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             text_color=COLORS["warning"],
             font=ctk.CTkFont(size=12),
         )
-        self.status_label.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        self.status_label.grid(row=4, column=0, sticky="ew", pady=(8, 0))
 
     def _reset_filters(self) -> None:
         self.search_entry.delete(0, "end")
