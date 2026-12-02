@@ -22,6 +22,15 @@ KEY_NAME = "api_key"
 PAD_X: int = 18
 PAD_Y: int = 14
 SECTION_GAP: int = 14
+PAGINATION_BUTTON_WIDTH: int = 100
+PAGINATION_BUTTON_HEIGHT: int = 32
+PAGINATION_BUTTON_GAP: int = 8
+PAGINATION_BOTTOM_INSET: int = 8
+PAGINATION_RIGHT_INSET: int = 20
+PAGINATION_CLEARANCE: int = 12
+PAGINATION_SPACER_HEIGHT: int = (
+    PAGINATION_BUTTON_HEIGHT + PAGINATION_BOTTOM_INSET + PAGINATION_CLEARANCE
+)
 COLORS = {
     "bg_base": "#171b1f",
     "bg_sidebar": "#1b2024",
@@ -274,6 +283,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.detail_windows: dict[str, ctk.CTkToplevel] = {}
         self.page = 0
         self.total_games = 0
+        self._games_request_in_flight = False
         self._build_shell()
         self.show_browse()
         if self.api_key:
@@ -393,11 +403,11 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             row=0,
             column=1,
             padx=PAD_X + 12,
-            pady=PAD_Y + 12,
+            pady=(PAD_Y + 12, PAD_Y),
             sticky="nsew",
         )
         self.page_frame.grid_columnconfigure(0, weight=1)
-        self.page_frame.grid_rowconfigure(3, weight=1)
+        self.page_frame.grid_rowconfigure(2, weight=1)
 
     def _set_active_nav(self, page: str) -> None:
         for button, selected in (
@@ -429,8 +439,6 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
     def show_browse(self) -> None:
         self._clear_page()
         self.page_frame.grid_rowconfigure(2, weight=1)
-        self.page_frame.grid_rowconfigure(3, weight=0)
-        self.page_frame.grid_rowconfigure(4, weight=0)
         self._set_active_nav("library")
         controls = ctk.CTkFrame(
             self.page_frame,
@@ -452,7 +460,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         )
         self.search_entry.grid(row=0, column=0, padx=(12, 8), pady=(12, 8), sticky="ew")
         self.search_entry.bind("<Return>", lambda _event: self._search())
-        ctk.CTkButton(
+        self.search_button = ctk.CTkButton(
             controls,
             text="Search",
             image=self._icon("search", 15),
@@ -464,7 +472,8 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             hover_color=COLORS["accent_hover"],
             text_color=COLORS["accent_text"],
             command=self._search,
-        ).grid(row=0, column=1, padx=(0, 8), pady=(12, 8))
+        )
+        self.search_button.grid(row=0, column=1, padx=(0, 8), pady=(12, 8))
         self.sort_menu = ctk.CTkOptionMenu(
             controls,
             values=[
@@ -515,7 +524,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             text_color=COLORS["text_primary"],
         )
         self.adult_switch.grid(row=1, column=1, padx=8, pady=(0, 12))
-        ctk.CTkButton(
+        self.reset_button = ctk.CTkButton(
             controls,
             text="Reset filters",
             image=self._icon("reset", 15),
@@ -528,7 +537,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             border_color=COLORS["border"],
             hover_color=COLORS["bg_hover"],
             command=self._reset_filters,
-        ).grid(row=1, column=2, padx=(0, 12), pady=(0, 12), sticky="e")
+        )
+        self.reset_button.grid(
+            row=1, column=2, padx=(0, 12), pady=(0, 12), sticky="e"
+        )
 
         result_header = ctk.CTkFrame(self.page_frame, fg_color="transparent")
         result_header.grid(row=1, column=0, sticky="ew", pady=(0, 8))
@@ -546,6 +558,18 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             font=font_for("body"),
         )
         self.results_summary.grid(row=0, column=1, sticky="e")
+        self.status_label = ctk.CTkLabel(
+            result_header,
+            text="",
+            width=280,
+            height=20,
+            anchor="e",
+            justify="right",
+            wraplength=280,
+            text_color=COLORS["text_secondary"],
+            font=font_for("body"),
+        )
+        self.status_label.grid(row=0, column=2, padx=(12, 0), sticky="e")
 
         self.results = ctk.CTkScrollableFrame(
             self.page_frame,
@@ -554,19 +578,31 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             scrollbar_button_color=COLORS["border"],
         )
         self.results.grid(row=2, column=0, sticky="nsew")
+        self.pagination_spacer = ctk.CTkFrame(
+            self.results,
+            height=PAGINATION_SPACER_HEIGHT,
+            fg_color="transparent",
+        )
+        self.pagination_spacer.grid_propagate(False)
         self.results.bind("<Configure>", self._layout_cards, add="+")
         self.page_label = ctk.CTkLabel(
             self.page_frame,
             text="",
-            text_color=COLORS["text_secondary"],
+            height=PAGINATION_BUTTON_HEIGHT,
+            text_color=COLORS["text_muted"],
             font=font_for("small"),
         )
-        self.page_label.grid(row=3, column=0, sticky="w", pady=(6, 0))
+        self.page_label.place(
+            relx=0,
+            rely=1,
+            anchor="sw",
+            y=-PAGINATION_BOTTOM_INSET,
+        )
         self.previous_button = ctk.CTkButton(
             self.page_frame,
             text="←  Previous",
-            width=100,
-            height=32,
+            width=PAGINATION_BUTTON_WIDTH,
+            height=PAGINATION_BUTTON_HEIGHT,
             corner_radius=STYLES["control_radius"],
             fg_color=COLORS["bg_surface"],
             hover_color=COLORS["bg_hover"],
@@ -576,30 +612,38 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             text_color_disabled=COLORS["text_muted"],
             command=self._previous_page,
         )
-        self.previous_button.grid(row=3, column=1, padx=(0, 8), pady=(6, 0), sticky="e")
+        self.previous_button.place(
+            relx=1,
+            rely=1,
+            anchor="se",
+            x=(
+                -PAGINATION_RIGHT_INSET
+                - PAGINATION_BUTTON_WIDTH
+                - PAGINATION_BUTTON_GAP
+            ),
+            y=-PAGINATION_BOTTOM_INSET,
+        )
         self.next_button = ctk.CTkButton(
             self.page_frame,
             text="Next  →",
-            width=100,
-            height=32,
+            width=PAGINATION_BUTTON_WIDTH,
+            height=PAGINATION_BUTTON_HEIGHT,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_surface"],
-            hover_color=COLORS["bg_hover"],
-            border_width=STYLES["border_width"],
-            border_color=COLORS["border"],
-            text_color=COLORS["text_secondary"],
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["accent_text"],
             text_color_disabled=COLORS["text_muted"],
             command=self._next_page,
         )
-        self.next_button.grid(row=3, column=2, pady=(6, 0), sticky="e")
-        self.status_label = ctk.CTkLabel(
-            self.page_frame,
-            text="",
-            anchor="w",
-            text_color=COLORS["text_secondary"],
-            font=font_for("body"),
+        self.next_button.place(
+            relx=1,
+            rely=1,
+            anchor="se",
+            x=-PAGINATION_RIGHT_INSET,
+            y=-PAGINATION_BOTTOM_INSET,
         )
-        self.status_label.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        self._set_browse_controls_enabled(not self._games_request_in_flight)
+        self._update_pagination_controls()
 
     def _reset_filters(self) -> None:
         self.search_entry.delete(0, "end")
@@ -622,10 +666,13 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.api_key_page.grid(row=0, column=0, sticky="new")
 
     def _search(self) -> None:
-        self.page = 0
-        self._load_games()
+        if self._games_request_in_flight:
+            return
+        self._load_games(requested_page=0)
 
-    def _load_games(self) -> None:
+    def _load_games(self, requested_page: int | None = None) -> None:
+        if self._games_request_in_flight:
+            return
         client = self.client
         if client is None:
             self.status_label.configure(
@@ -640,7 +687,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.status_label.configure(
             text="Loading library…", text_color=COLORS["text_secondary"]
         )
-        page = self.page
+        page = self.page if requested_page is None else requested_page
+        self._games_request_in_flight = True
+        self._set_browse_controls_enabled(False)
+        self._update_pagination_controls()
         self._submit(
             lambda: client.list_games(
                 search=search,
@@ -650,16 +700,26 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
                 limit=DEFAULT_PAGE_SIZE,
                 offset=page * DEFAULT_PAGE_SIZE,
             ),
-            self._show_games,
+            lambda payload: self._show_games(payload, page),
+            on_error=self._games_load_failed,
         )
 
-    def _show_games(self, payload: dict[str, Any]) -> None:
+    def _show_games(
+        self,
+        payload: dict[str, Any],
+        loaded_page: int | None = None,
+    ) -> None:
         self.games = [g for g in payload.get("games", []) if isinstance(g, dict)]
         self.total_games = int(payload.get("total_count", 0))
+        if loaded_page is not None:
+            self.page = loaded_page
         for child in self.results.winfo_children():
-            child.destroy()
+            if child is not self.pagination_spacer:
+                child.destroy()
         self.game_cards.clear()
         self.card_images.clear()
+        self._games_request_in_flight = False
+        self._set_browse_controls_enabled(True)
         self.results_summary.configure(
             text=f"{len(self.games)} shown  ·  {self.total_games:,} total"
         )
@@ -667,12 +727,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             1, (self.total_games + DEFAULT_PAGE_SIZE - 1) // DEFAULT_PAGE_SIZE
         )
         self.page_label.configure(text=f"Page {self.page + 1} of {page_count}")
-        self.previous_button.configure(state="normal" if self.page else "disabled")
-        self.next_button.configure(
-            state="normal"
-            if (self.page + 1) * DEFAULT_PAGE_SIZE < self.total_games
-            else "disabled"
-        )
+        self._update_pagination_controls()
         self.status_label.configure(text="", text_color=COLORS["text_secondary"])
         if not self.games:
             ctk.CTkLabel(
@@ -683,9 +738,35 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
                 justify="center",
                 height=180,
             ).grid(row=0, column=0, padx=16, pady=24, sticky="ew")
+            self._layout_cards()
             return
         for game in self.games:
             self._add_game_card(game)
+
+    def _games_load_failed(self, error: Exception) -> None:
+        self._games_request_in_flight = False
+        self._set_browse_controls_enabled(True)
+        self._update_pagination_controls()
+        self._show_error(error)
+
+    def _set_browse_controls_enabled(self, enabled: bool) -> None:
+        state = "normal" if enabled else "disabled"
+        self.search_entry.configure(state=state)
+        self.search_button.configure(state=state)
+        self.sort_menu.configure(state=state)
+        self.type_menu.configure(state=state)
+        self.adult_switch.configure(state=state)
+        self.reset_button.configure(state=state)
+
+    def _update_pagination_controls(self) -> None:
+        loading = self._games_request_in_flight
+        self.previous_button.configure(
+            state="disabled" if loading or self.page <= 0 else "normal"
+        )
+        has_next_page = (self.page + 1) * DEFAULT_PAGE_SIZE < self.total_games
+        self.next_button.configure(
+            state="disabled" if loading or not has_next_page else "normal"
+        )
 
     def _add_game_card(self, game: dict[str, Any]) -> None:
         card = ctk.CTkFrame(
@@ -765,6 +846,13 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
                 pady=7,
                 sticky="nsew",
             )
+        spacer_row = max(1, (len(self.game_cards) + columns - 1) // columns)
+        self.pagination_spacer.grid(
+            row=spacer_row,
+            column=0,
+            columnspan=columns,
+            sticky="ew",
+        )
 
     def _load_thumbnail(self, app_id: str, url: str, label: ctk.CTkLabel) -> None:
         self._submit(
@@ -1217,14 +1305,14 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             self.api_key_page.set_status(message, kind)
 
     def _next_page(self) -> None:
+        if self._games_request_in_flight:
+            return
         if (self.page + 1) * DEFAULT_PAGE_SIZE < self.total_games:
-            self.page += 1
-            self._load_games()
+            self._load_games(requested_page=self.page + 1)
 
     def _previous_page(self) -> None:
-        if self.page > 0:
-            self.page -= 1
-            self._load_games()
+        if not self._games_request_in_flight and self.page > 0:
+            self._load_games(requested_page=self.page - 1)
 
     def _clear_page(self) -> None:
         for child in self.page_frame.winfo_children():

@@ -65,3 +65,10 @@ def test_api_key_is_saved_only_after_successful_verification(
     assert app._key_verification_running is False
     assert app.api_key == "test-key"
     assert app.api_key_page.busy_states == [True, False]
+
+
+def test_load_games_skips_when_a_request_is_already_active() -> None:
+    app = HubcapDesktopApp.__new__(HubcapDesktopApp)
+    app._games_request_in_flight = True
+
+    HubcapDesktopApp._load_games(app)
