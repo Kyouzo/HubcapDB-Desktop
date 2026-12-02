@@ -185,7 +185,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.page_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.page_frame.grid(row=0, column=1, padx=30, pady=26, sticky="nsew")
         self.page_frame.grid_columnconfigure(0, weight=1)
-        self.page_frame.grid_rowconfigure(4, weight=1)
+        self.page_frame.grid_rowconfigure(3, weight=1)
 
     def _set_active_nav(self, page: str) -> None:
         for button, selected in (
@@ -199,7 +199,8 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
 
     def show_browse(self) -> None:
         self._clear_page()
-        self.page_frame.grid_rowconfigure(4, weight=1)
+        self.page_frame.grid_rowconfigure(3, weight=1)
+        self.page_frame.grid_rowconfigure(4, weight=0)
         self._set_active_nav("library")
         header = ctk.CTkFrame(self.page_frame, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", pady=(0, 18))
@@ -223,35 +224,6 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             font=ctk.CTkFont(size=13),
         ).grid(row=2, column=0, sticky="w", pady=(4, 0))
 
-        stats = ctk.CTkFrame(
-            self.page_frame,
-            fg_color=COLORS["panel"],
-            corner_radius=12,
-            border_width=1,
-            border_color=COLORS["border"],
-        )
-        stats.grid(row=1, column=0, sticky="ew", pady=(0, 16))
-        stats.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(
-            stats,
-            text="CATALOG",
-            text_color=COLORS["muted"],
-            font=ctk.CTkFont(size=10, weight="bold"),
-        ).grid(row=0, column=0, padx=(16, 8), pady=(12, 2), sticky="w")
-        self.count_label = ctk.CTkLabel(
-            stats,
-            text="—",
-            text_color=COLORS["text"],
-            font=ctk.CTkFont(size=22, weight="bold"),
-        )
-        self.count_label.grid(row=1, column=0, padx=(16, 18), pady=(0, 12), sticky="w")
-        ctk.CTkLabel(
-            stats,
-            text="Library entries available through HubcapDB",
-            text_color=COLORS["muted"],
-            font=ctk.CTkFont(size=12),
-        ).grid(row=0, column=1, rowspan=2, padx=8, sticky="w")
-
         controls = ctk.CTkFrame(
             self.page_frame,
             fg_color=COLORS["panel"],
@@ -259,7 +231,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             border_width=1,
             border_color=COLORS["border"],
         )
-        controls.grid(row=2, column=0, sticky="ew", pady=(0, 14))
+        controls.grid(row=1, column=0, sticky="ew", pady=(0, 14))
         controls.grid_columnconfigure(0, weight=1)
         self.search_entry = ctk.CTkEntry(
             controls,
@@ -329,7 +301,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         ).grid(row=1, column=2, padx=(0, 12), pady=(0, 12), sticky="e")
 
         result_header = ctk.CTkFrame(self.page_frame, fg_color="transparent")
-        result_header.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+        result_header.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         result_header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             result_header,
@@ -351,10 +323,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             corner_radius=0,
             scrollbar_button_color="#35465a",
         )
-        self.results.grid(row=4, column=0, sticky="nsew")
+        self.results.grid(row=3, column=0, sticky="nsew")
         self.results.bind("<Configure>", self._layout_cards, add="+")
         footer = ctk.CTkFrame(self.page_frame, fg_color="transparent")
-        footer.grid(row=5, column=0, sticky="ew", pady=(10, 0))
+        footer.grid(row=4, column=0, sticky="ew", pady=(10, 0))
         self.page_label = ctk.CTkLabel(footer, text="", text_color=COLORS["muted"])
         self.page_label.pack(side="left")
         self.previous_button = ctk.CTkButton(
@@ -386,7 +358,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             text_color=COLORS["warning"],
             font=ctk.CTkFont(size=12),
         )
-        self.status_label.grid(row=6, column=0, sticky="ew", pady=(8, 0))
+        self.status_label.grid(row=5, column=0, sticky="ew", pady=(8, 0))
 
     def _reset_filters(self) -> None:
         self.search_entry.delete(0, "end")
@@ -521,7 +493,6 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             child.destroy()
         self.game_cards.clear()
         self.card_images.clear()
-        self.count_label.configure(text=f"{self.total_games:,}")
         self.results_summary.configure(
             text=f"{len(self.games)} shown  ·  {self.total_games:,} total"
         )
