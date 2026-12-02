@@ -119,3 +119,17 @@ def test_fetch_thumbnail_decodes_steam_image_without_auth_header() -> None:
 def test_fetch_thumbnail_rejects_untrusted_hosts() -> None:
     with pytest.raises(ThumbnailError, match="trusted Steam image host"):
         fetch_thumbnail("https://example.com/steam/apps/440/header.jpg")
+
+
+def test_fetch_thumbnail_rejects_redirects_to_untrusted_hosts() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            302,
+            headers={"location": "https://example.com/steal"},
+        )
+
+    with pytest.raises(ThumbnailError, match="redirected outside"):
+        fetch_thumbnail(
+            "https://cdn.cloudflare.steamstatic.com/steam/apps/440/header.jpg",
+            transport=httpx.MockTransport(handler),
+        )

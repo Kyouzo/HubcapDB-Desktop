@@ -8,6 +8,7 @@ and depot manifest IDs in a details window.
 
 - Search and page through the game library.
 - Show Steam header thumbnails on game cards.
+- Include a custom Windows application icon.
 - Filter by app type, adult-content setting, and documented sort order.
 - Inspect manifest availability, update state, file size, and manifest contents.
 - Keep each game's details window open until you close it.

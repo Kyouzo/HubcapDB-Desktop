@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from queue import Empty, Queue
 from tkinter import filedialog
 from typing import Any, TypeVar
 
@@ -56,10 +57,14 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self.geometry("1280x820")
         self.minsize(1024, 680)
         self.configure(fg_color=COLORS["background"])
+        self.icon_path = Path(__file__).resolve().parents[1] / "assets" / "app_icon.ico"
+        if self.icon_path.is_file():
+            self.iconbitmap(default=str(self.icon_path))
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
         self.executor = ThreadPoolExecutor(max_workers=4)
+        self._ui_callbacks: Queue[Callable[[], None]] = Queue()
         self._closing = False
         self.api_key = keyring.get_password(SERVICE_NAME, KEY_NAME) or ""
         self.client: HubcapApiClient | None = None
@@ -77,6 +82,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         else:
             self.show_settings()
         self.protocol("WM_DELETE_WINDOW", self._close)
+        self.after(40, self._drain_ui_callbacks)
 
     def _build_shell(self) -> None:
         self.grid_columnconfigure(1, weight=1)
@@ -346,7 +352,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             scrollbar_button_color="#35465a",
         )
         self.results.grid(row=4, column=0, sticky="nsew")
-        self.results.bind("<Configure>", self._layout_cards)
+        self.results.bind("<Configure>", self._layout_cards, add="+")
         footer = ctk.CTkFrame(self.page_frame, fg_color="transparent")
         footer.grid(row=5, column=0, sticky="ew", pady=(10, 0))
         self.page_label = ctk.CTkLabel(footer, text="", text_color=COLORS["muted"])
@@ -568,7 +574,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         if isinstance(image_url, str) and image_url:
             self._load_thumbnail(app_id, image_url, image_label)
         else:
-            image_label.configure(text="No thumbnail")
+            image_label.configure(text="Thumbnail unavailable")
         ctk.CTkLabel(
             card,
             text=name,
@@ -604,7 +610,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         if not hasattr(self, "results"):
             return
         width = max(self.results.winfo_width(), 320)
-        columns = max(1, min(3, (width - 20) // 320))
+        columns = max(1, min(3, (width - 20) // 480))
         for column in range(3):
             self.results.grid_columnconfigure(
                 column, weight=1 if column < columns else 0
@@ -632,13 +638,15 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
     ) -> None:
         if not label.winfo_exists():
             return
+        image_width = max(280, min(520, label.master.winfo_width() - 24))
+        image_height = max(140, round(image_width * image.height / image.width))
         thumbnail = ctk.CTkImage(
             light_image=image,
             dark_image=image,
-            size=(300, 140),
+            size=(image_width, image_height),
         )
         self.card_images[app_id] = thumbnail
-        label.configure(image=thumbnail, text="")
+        label.configure(image=thumbnail, text="", height=image_height)
 
     @staticmethod
     def _set_thumbnail_placeholder(label: ctk.CTkLabel, message: str) -> None:
@@ -674,6 +682,8 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         window = ctk.CTkToplevel(self)
         self.detail_windows[app_id] = window
         window.title(f"{game.get('game_name', 'Game')} — Details")
+        if self.icon_path.is_file():
+            window.iconbitmap(default=str(self.icon_path))
         window.geometry("720x560")
         window.minsize(560, 420)
         window.protocol("WM_DELETE_WINDOW", lambda: self._close_details(app_id))
@@ -973,11 +983,30 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
                 result = done.result()
             except Exception as exc:
                 callback = on_error or self._show_error
-                self.after(0, lambda error=exc: callback(error))
+
+                def report_error(error: Exception = exc) -> None:
+                    callback(error)
+
+                self._ui_callbacks.put(report_error)
             else:
-                self.after(0, lambda value=result: on_success(value))
+
+                def report_success(value: T = result) -> None:
+                    on_success(value)
+
+                self._ui_callbacks.put(report_success)
 
         future.add_done_callback(completed)
+
+    def _drain_ui_callbacks(self) -> None:
+        if self._closing:
+            return
+        self.after(40, self._drain_ui_callbacks)
+        while True:
+            try:
+                callback = self._ui_callbacks.get_nowait()
+            except Empty:
+                break
+            callback()
 
     def _show_error(self, error: Exception) -> None:
         message = (
