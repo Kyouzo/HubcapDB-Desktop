@@ -23,27 +23,21 @@ PAD_X: int = 18
 PAD_Y: int = 14
 SECTION_GAP: int = 14
 COLORS = {
-    "bg_base": "#0b0f14",
-    "bg_surface": "#10161e",
-    "bg_elevated": "#151d27",
-    "border": "#263241",
-    "text_primary": "#e6edf3",
-    "text_secondary": "#b8c5d3",
-    "text_muted": "#8b949e",
-    "text_dim": "#718092",
-    "section_label": "#667383",
-    "accent": "#66c0f4",
-    "accent_hover": "#4c9ac7",
-    "accent_surface": "#26394d",
-    "accent_text": "#07111a",
-    "nav_active": "#1b2b3c",
-    "surface_hover": "#202a36",
-    "scrollbar": "#35465a",
-    "card_text": "#b7c3d0",
-    "detail_text": "#c3cfdb",
-    "success": "#3fb950",
-    "warning": "#d29922",
-    "error": "#f85149",
+    "bg_base": "#171b1f",
+    "bg_sidebar": "#1b2024",
+    "bg_surface": "#20262b",
+    "bg_elevated": "#282f34",
+    "bg_hover": "#333c42",
+    "border": "#323a40",
+    "text_primary": "#e8ecef",
+    "text_secondary": "#bac3ca",
+    "text_muted": "#96a1a8",
+    "accent": "#82998b",
+    "accent_hover": "#94aa9c",
+    "accent_text": "#151a17",
+    "success": "#83a98e",
+    "warning": "#c5a16b",
+    "error": "#c98282",
 }
 STYLES = {
     "border_width": 1,
@@ -112,7 +106,7 @@ class ApiKeyPage(ctk.CTkFrame):  # type: ignore[misc]
         ctk.CTkLabel(
             self,
             text="SETTINGS  /  ACCOUNT",
-            text_color=COLORS["accent"],
+            text_color=COLORS["text_muted"],
             font=font_for("caption"),
         ).grid(row=0, column=0, sticky="w", pady=(0, 5))
         ctk.CTkLabel(
@@ -130,7 +124,7 @@ class ApiKeyPage(ctk.CTkFrame):  # type: ignore[misc]
 
         panel = ctk.CTkFrame(
             self,
-            fg_color=COLORS["bg_elevated"],
+            fg_color=COLORS["bg_surface"],
             corner_radius=STYLES["panel_radius"],
             border_width=STYLES["border_width"],
             border_color=COLORS["border"],
@@ -159,7 +153,7 @@ class ApiKeyPage(ctk.CTkFrame):  # type: ignore[misc]
             show="•",
             height=44,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_surface"],
+            fg_color=COLORS["bg_elevated"],
             border_color=COLORS["border"],
             text_color=COLORS["text_primary"],
             placeholder_text_color=COLORS["text_muted"],
@@ -180,7 +174,7 @@ class ApiKeyPage(ctk.CTkFrame):  # type: ignore[misc]
             fg_color="transparent",
             border_width=STYLES["border_width"],
             border_color=COLORS["border"],
-            hover_color=COLORS["surface_hover"],
+            hover_color=COLORS["bg_hover"],
             command=self._toggle_visibility,
         )
         self.visibility_button.grid(
@@ -207,21 +201,21 @@ class ApiKeyPage(ctk.CTkFrame):  # type: ignore[misc]
             fg_color="transparent",
             border_width=STYLES["border_width"],
             border_color=COLORS["border"],
-            hover_color=COLORS["surface_hover"],
+            hover_color=COLORS["bg_hover"],
             command=self._on_remove,
         )
         self.remove_button.grid(row=3, column=1, padx=(0, PAD_X), pady=(0, 12))
         ctk.CTkLabel(
             panel,
             text="Key is stored locally. Keep it out of screenshots and commits.",
-            text_color=COLORS["text_dim"],
+            text_color=COLORS["text_muted"],
             font=font_for("small"),
         ).grid(row=4, column=0, columnspan=2, padx=PAD_X, pady=(0, 18), sticky="w")
         self.status_label = ctk.CTkLabel(
             self,
             text="",
             anchor="w",
-            text_color=COLORS["warning"],
+            text_color=COLORS["error"],
             font=font_for("body"),
         )
         self.status_label.grid(row=4, column=0, sticky="ew", pady=(10, 0))
@@ -265,7 +259,6 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         if self.icon_path.is_file():
             self.iconbitmap(default=str(self.icon_path))
         ctk.set_appearance_mode("dark")
-        ctk.set_default_color_theme("blue")
 
         self.executor = ThreadPoolExecutor(max_workers=4)
         self._ui_callbacks: Queue[Callable[[], None]] = Queue()
@@ -298,7 +291,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             self,
             width=220,
             corner_radius=0,
-            fg_color=COLORS["bg_surface"],
+            fg_color=COLORS["bg_sidebar"],
             border_width=0,
         )
         sidebar.grid(row=0, column=0, sticky="nsew")
@@ -313,8 +306,8 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             width=38,
             height=38,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["accent"],
-            text_color=COLORS["accent_text"],
+            fg_color=COLORS["bg_elevated"],
+            text_color=COLORS["text_primary"],
             font=font_for("large"),
         ).grid(row=0, column=0, padx=(0, 10))
         ctk.CTkLabel(
@@ -332,7 +325,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         ctk.CTkLabel(
             sidebar,
             text="WORKSPACE",
-            text_color=COLORS["section_label"],
+            text_color=COLORS["text_muted"],
             font=font_for("caption"),
         ).grid(row=2, column=0, padx=18, pady=(0, 8), sticky="w")
         self.nav_library = ctk.CTkButton(
@@ -344,7 +337,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             height=42,
             corner_radius=STYLES["control_radius"],
             fg_color="transparent",
-            hover_color=COLORS["surface_hover"],
+            hover_color=COLORS["bg_hover"],
             text_color=COLORS["text_secondary"],
             command=self.show_browse,
         )
@@ -358,14 +351,14 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             height=42,
             corner_radius=STYLES["control_radius"],
             fg_color="transparent",
-            hover_color=COLORS["surface_hover"],
+            hover_color=COLORS["bg_hover"],
             text_color=COLORS["text_secondary"],
             command=self.show_settings,
         )
         self.nav_settings.grid(row=4, column=0, padx=10, pady=3, sticky="ew")
         connection = ctk.CTkFrame(
             sidebar,
-            fg_color=COLORS["bg_base"],
+            fg_color=COLORS["bg_surface"],
             corner_radius=STYLES["control_radius"],
             border_width=STYLES["border_width"],
             border_color=COLORS["border"],
@@ -389,7 +382,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         ctk.CTkLabel(
             connection,
             text="Stored in Windows Credential Manager",
-            text_color=COLORS["text_dim"],
+            text_color=COLORS["text_muted"],
             font=font_for("small"),
             wraplength=170,
             justify="left",
@@ -412,8 +405,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             (self.nav_settings, page == "settings"),
         ):
             button.configure(
-                fg_color=COLORS["nav_active"] if selected else "transparent",
-                text_color=COLORS["accent"] if selected else COLORS["text_secondary"],
+                fg_color=COLORS["bg_hover"] if selected else "transparent",
+                text_color=(
+                    COLORS["text_primary"] if selected else COLORS["text_secondary"]
+                ),
             )
 
     def _icon(self, name: str, size: int) -> ctk.CTkImage | None:
@@ -439,10 +434,9 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self._set_active_nav("library")
         controls = ctk.CTkFrame(
             self.page_frame,
-            fg_color=COLORS["bg_elevated"],
+            fg_color=COLORS["bg_surface"],
             corner_radius=STYLES["card_radius"],
-            border_width=STYLES["border_width"],
-            border_color=COLORS["border"],
+            border_width=0,
         )
         controls.grid(row=0, column=0, sticky="ew", pady=(0, SECTION_GAP))
         controls.grid_columnconfigure(0, weight=1)
@@ -451,7 +445,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             placeholder_text="Search by game name or App ID",
             height=40,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_surface"],
+            fg_color=COLORS["bg_elevated"],
             border_color=COLORS["border"],
             text_color=COLORS["text_primary"],
             placeholder_text_color=COLORS["text_muted"],
@@ -486,11 +480,11 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             width=175,
             height=40,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_surface"],
-            button_color=COLORS["accent_surface"],
-            button_hover_color=COLORS["accent_hover"],
-            dropdown_fg_color=COLORS["bg_surface"],
-            dropdown_hover_color=COLORS["surface_hover"],
+            fg_color=COLORS["bg_elevated"],
+            button_color=COLORS["bg_elevated"],
+            button_hover_color=COLORS["bg_hover"],
+            dropdown_fg_color=COLORS["bg_elevated"],
+            dropdown_hover_color=COLORS["bg_hover"],
             dropdown_text_color=COLORS["text_primary"],
             text_color=COLORS["text_primary"],
         )
@@ -502,11 +496,11 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             width=165,
             height=36,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_surface"],
-            button_color=COLORS["accent_surface"],
-            button_hover_color=COLORS["accent_hover"],
-            dropdown_fg_color=COLORS["bg_surface"],
-            dropdown_hover_color=COLORS["surface_hover"],
+            fg_color=COLORS["bg_elevated"],
+            button_color=COLORS["bg_elevated"],
+            button_hover_color=COLORS["bg_hover"],
+            dropdown_fg_color=COLORS["bg_elevated"],
+            dropdown_hover_color=COLORS["bg_hover"],
             dropdown_text_color=COLORS["text_primary"],
             text_color=COLORS["text_primary"],
         )
@@ -517,7 +511,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             command=self._search,
             progress_color=COLORS["accent"],
             button_color=COLORS["bg_surface"],
-            button_hover_color=COLORS["accent_hover"],
+            button_hover_color=COLORS["bg_hover"],
             text_color=COLORS["text_primary"],
         )
         self.adult_switch.grid(row=1, column=1, padx=8, pady=(0, 12))
@@ -532,7 +526,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             fg_color="transparent",
             border_width=STYLES["border_width"],
             border_color=COLORS["border"],
-            hover_color=COLORS["surface_hover"],
+            hover_color=COLORS["bg_hover"],
             command=self._reset_filters,
         ).grid(row=1, column=2, padx=(0, 12), pady=(0, 12), sticky="e")
 
@@ -557,47 +551,52 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             self.page_frame,
             fg_color="transparent",
             corner_radius=0,
-            scrollbar_button_color=COLORS["scrollbar"],
+            scrollbar_button_color=COLORS["border"],
         )
         self.results.grid(row=2, column=0, sticky="nsew")
         self.results.bind("<Configure>", self._layout_cards, add="+")
-        footer = ctk.CTkFrame(self.page_frame, fg_color="transparent")
-        footer.grid(row=3, column=0, sticky="ew", pady=(10, 0))
         self.page_label = ctk.CTkLabel(
-            footer, text="", text_color=COLORS["text_muted"]
+            self.page_frame,
+            text="",
+            text_color=COLORS["text_secondary"],
+            font=font_for("small"),
         )
-        self.page_label.grid(row=0, column=0, sticky="w")
-        footer.grid_columnconfigure(0, weight=1)
+        self.page_label.grid(row=3, column=0, sticky="w", pady=(6, 0))
         self.previous_button = ctk.CTkButton(
-            footer,
+            self.page_frame,
             text="←  Previous",
-            width=116,
-            height=36,
+            width=100,
+            height=32,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_elevated"],
-            hover_color=COLORS["surface_hover"],
+            fg_color=COLORS["bg_surface"],
+            hover_color=COLORS["bg_hover"],
             border_width=STYLES["border_width"],
             border_color=COLORS["border"],
+            text_color=COLORS["text_secondary"],
+            text_color_disabled=COLORS["text_muted"],
             command=self._previous_page,
         )
-        self.previous_button.grid(row=0, column=2, padx=(8, 0), sticky="e")
+        self.previous_button.grid(row=3, column=1, padx=(0, 8), pady=(6, 0), sticky="e")
         self.next_button = ctk.CTkButton(
-            footer,
+            self.page_frame,
             text="Next  →",
-            width=116,
-            height=36,
+            width=100,
+            height=32,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["accent"],
-            hover_color=COLORS["accent_hover"],
-            text_color=COLORS["accent_text"],
+            fg_color=COLORS["bg_surface"],
+            hover_color=COLORS["bg_hover"],
+            border_width=STYLES["border_width"],
+            border_color=COLORS["border"],
+            text_color=COLORS["text_secondary"],
+            text_color_disabled=COLORS["text_muted"],
             command=self._next_page,
         )
-        self.next_button.grid(row=0, column=1, sticky="e")
+        self.next_button.grid(row=3, column=2, pady=(6, 0), sticky="e")
         self.status_label = ctk.CTkLabel(
             self.page_frame,
             text="",
             anchor="w",
-            text_color=COLORS["warning"],
+            text_color=COLORS["text_secondary"],
             font=font_for("body"),
         )
         self.status_label.grid(row=4, column=0, sticky="ew", pady=(8, 0))
@@ -629,13 +628,18 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
     def _load_games(self) -> None:
         client = self.client
         if client is None:
-            self.status_label.configure(text="Add your API key in API Key settings.")
+            self.status_label.configure(
+                text="Add your API key in API Key settings.",
+                text_color=COLORS["warning"],
+            )
             return
         app_types = APP_TYPE_FILTERS[self.type_menu.get()]
         search = self.search_entry.get().strip()
         sort_by = SORT_OPTIONS[self.sort_menu.get()]
         include_adult = bool(self.adult_switch.get())
-        self.status_label.configure(text="Loading library…")
+        self.status_label.configure(
+            text="Loading library…", text_color=COLORS["text_secondary"]
+        )
         page = self.page
         self._submit(
             lambda: client.list_games(
@@ -669,7 +673,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             if (self.page + 1) * DEFAULT_PAGE_SIZE < self.total_games
             else "disabled"
         )
-        self.status_label.configure(text="")
+        self.status_label.configure(text="", text_color=COLORS["text_secondary"])
         if not self.games:
             ctk.CTkLabel(
                 self.results,
@@ -686,10 +690,9 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
     def _add_game_card(self, game: dict[str, Any]) -> None:
         card = ctk.CTkFrame(
             self.results,
-            fg_color=COLORS["bg_elevated"],
+            fg_color=COLORS["bg_surface"],
             corner_radius=STYLES["card_radius"],
-            border_width=STYLES["border_width"],
-            border_color=COLORS["border"],
+            border_width=0,
         )
         self.game_cards.append(card)
         card.grid_columnconfigure(0, weight=1)
@@ -700,7 +703,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             text="Loading thumbnail…",
             height=140,
             corner_radius=STYLES["control_radius"],
-            fg_color=COLORS["bg_surface"],
+            fg_color=COLORS["bg_elevated"],
             text_color=COLORS["text_muted"],
         )
         image_label.grid(row=0, column=0, padx=8, pady=(8, 0), sticky="ew")
@@ -713,6 +716,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             card,
             text=name,
             font=font_for("subtitle"),
+            text_color=COLORS["text_primary"],
             anchor="w",
             justify="left",
             wraplength=300,
@@ -727,7 +731,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         ctk.CTkLabel(
             card,
             text=self._manifest_summary(game),
-            text_color=COLORS["card_text"],
+            text_color=COLORS["text_secondary"],
             anchor="w",
             wraplength=300,
         ).grid(row=3, column=0, padx=14, pady=(0, 10), sticky="ew")
@@ -739,7 +743,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             height=36,
             corner_radius=STYLES["control_radius"],
             fg_color=COLORS["bg_surface"],
-            hover_color=COLORS["surface_hover"],
+            hover_color=COLORS["bg_hover"],
             command=lambda selected=game: self._open_details(selected),
         ).grid(row=4, column=0, padx=14, pady=(0, 14), sticky="ew")
         self._layout_cards()
@@ -811,7 +815,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             return
         app_id = str(game.get("game_id") or "")
         if not app_id.isdecimal():
-            self.status_label.configure(text="Game has an invalid App ID.")
+            self._set_status("Game has an invalid App ID.", "error")
             return
         existing_window = self.detail_windows.get(app_id)
         if existing_window is not None and existing_window.winfo_exists():
@@ -843,7 +847,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             window,
             fg_color="transparent",
             corner_radius=0,
-            scrollbar_button_color=COLORS["scrollbar"],
+            scrollbar_button_color=COLORS["border"],
         )
         details.grid(row=2, column=0, padx=20, pady=8, sticky="nsew")
         ctk.CTkLabel(
@@ -869,7 +873,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             image=self._icon("lua", 15),
             compound="left",
             fg_color=COLORS["bg_elevated"],
-            hover_color=COLORS["surface_hover"],
+            hover_color=COLORS["bg_hover"],
             border_width=STYLES["border_width"],
             border_color=COLORS["border"],
             command=lambda: self._download(app_id, "lua"),
@@ -926,10 +930,9 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         for index, (label, value) in enumerate(metrics):
             tile = ctk.CTkFrame(
                 frame,
-                fg_color=COLORS["bg_elevated"],
+                fg_color=COLORS["bg_surface"],
                 corner_radius=STYLES["control_radius"],
-                border_width=STYLES["border_width"],
-                border_color=COLORS["border"],
+                border_width=0,
             )
             tile.grid(
                 row=index // 2,
@@ -947,9 +950,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             ctk.CTkLabel(
                 tile,
                 text=value,
-                text_color=(
-                    COLORS["accent"] if index == 0 else COLORS["text_primary"]
-                ),
+                text_color=COLORS["text_primary"],
                 font=font_for("subtitle"),
             ).grid(row=1, column=0, padx=11, pady=(0, 11), sticky="w")
         ctk.CTkLabel(
@@ -978,13 +979,13 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
                     ctk.CTkLabel(
                         row,
                         text=f"DEPOT  {manifest.get('depot_id', '?')}",
-                        text_color=COLORS["accent"],
+                        text_color=COLORS["text_secondary"],
                         font=font_for("small"),
                     ).grid(row=0, column=0, padx=12, pady=11, sticky="w")
                     ctk.CTkLabel(
                         row,
                         text=f"Manifest ID  {manifest.get('manifest_id', '?')}",
-                        text_color=COLORS["detail_text"],
+                        text_color=COLORS["text_secondary"],
                         font=font_for("small"),
                     ).grid(row=0, column=1, padx=12, pady=11, sticky="e")
         else:
@@ -996,7 +997,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         ctk.CTkLabel(
             frame,
             text=f"Last modified  {status.get('file_modified', 'unknown')}",
-            text_color=COLORS["text_dim"],
+            text_color=COLORS["text_muted"],
             font=font_for("small"),
         ).grid(
             row=len(manifests) + 3 if isinstance(manifests, list) else 4,
@@ -1016,7 +1017,7 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         ctk.CTkLabel(
             frame,
             text=message,
-            text_color=COLORS["warning"],
+            text_color=COLORS["error"],
             wraplength=600,
         ).grid(row=0, column=0, padx=12, pady=16, sticky="w")
 
@@ -1052,7 +1053,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             if kind == "manifest"
             else self.client.download_lua
         )
-        self.status_label.configure(text=f"Downloading {filename}…")
+        self.status_label.configure(
+            text=f"Downloading {filename}…",
+            text_color=COLORS["text_secondary"],
+        )
 
         def save_file() -> Path:
             data = download(app_id)
@@ -1062,8 +1066,10 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
 
         self._submit(
             save_file,
-            lambda output_path: self._set_status(f"Saved {output_path}"),
-            on_error=lambda error: self._set_status(str(error)),
+            lambda output_path: self._set_status(
+                f"Saved {output_path}", "success"
+            ),
+            on_error=lambda error: self._set_status(str(error), "error"),
         )
 
     def _save_key(self, value: str) -> None:
@@ -1078,7 +1084,9 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
         self._key_verification_running = True
         if self.api_key_page is not None:
             self.api_key_page.set_busy(True)
-            self.api_key_page.set_status("Verifying key with HubcapDB…", "accent")
+            self.api_key_page.set_status(
+                "Verifying key with HubcapDB…", "text_secondary"
+            )
         self._submit(
             candidate.get_user_stats,
             lambda _result: self._key_check_complete(candidate, value),
@@ -1192,15 +1200,21 @@ class HubcapDesktopApp(ctk.CTk):  # type: ignore[misc]
             else "Unexpected error."
         )
         if hasattr(self, "status_label") and self.status_label.winfo_exists():
-            self.status_label.configure(text=message)
+            self.status_label.configure(
+                text=message,
+                text_color=COLORS["error"],
+            )
         elif self.api_key_page is not None and self.api_key_page.winfo_exists():
             self.api_key_page.set_status(message, "error")
 
-    def _set_status(self, message: str) -> None:
+    def _set_status(self, message: str, kind: str = "text_secondary") -> None:
         if hasattr(self, "status_label") and self.status_label.winfo_exists():
-            self.status_label.configure(text=message)
+            self.status_label.configure(
+                text=message,
+                text_color=COLORS.get(kind, COLORS["text_secondary"]),
+            )
         elif self.api_key_page is not None and self.api_key_page.winfo_exists():
-            self.api_key_page.set_status(message)
+            self.api_key_page.set_status(message, kind)
 
     def _next_page(self) -> None:
         if (self.page + 1) * DEFAULT_PAGE_SIZE < self.total_games:

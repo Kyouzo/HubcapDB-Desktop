@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parents[1]
 ICON_DIR = ROOT / "assets" / "icons"
-ICON_COLOR = "#66c0f4"
+ICON_COLOR = "#bac3ca"
 ICON_GLYPHS = {
     "library": "fa5s.gamepad",
     "key": "fa5s.key",
